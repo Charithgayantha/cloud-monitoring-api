@@ -1,0 +1,38 @@
+name: Docker CI Pipeline
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    branches: [main, dev]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  docker-ci:
+    name: Build and Test Docker Application
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+      - name: Build test image
+        run: docker build --target test -t cloud-monitoring-api:test .
+      - name: Run automated tests
+        run: docker run --rm cloud-monitoring-api:test
+      - name: Build production image
+        run: docker build --target production -t cloud-monitoring-api:v1 .
+      - name: Prepare integration environment
+        run: cp .env.example .env
+      - name: Start application stack
+        run: docker compose up -d --wait --wait-timeout 120
+      - name: Verify API and database
+        run: |
+          curl --fail --retry 10 --retry-all-errors http://127.0.0.1:18080/ready
+          curl --fail -H 'Content-Type: application/json' -d '{"name":"CI service","status":"healthy"}' http://127.0.0.1:18080/services
+          curl --fail http://127.0.0.1:18080/summary
+      - name: Display application logs
+        if: always()
+        run: docker compose logs
+      - name: Clean up containers
+        if: always()
+        run: docker compose down -v
